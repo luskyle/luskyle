@@ -19,24 +19,36 @@ export function renderStats(user, repositories) {
   const stars = repositories.filter((repo) => !repo.fork)
     .reduce((sum, repo) => sum + repo.stargazers_count, 0);
   const entries = [
-    ['公开仓库', user.public_repos, '#38bdf8', 'M4 3h12v18H4zM8 7h4M8 11h4M8 15h4M16 8h4v13h-4'],
-    ['原创仓库获星', stars, '#a78bfa', 'm12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z'],
-    ['关注者', user.followers, '#34d399', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M17 4a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87'],
-    ['正在关注', user.following, '#fbbf24', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M17 8h6M20 5v6'],
+    ['公开仓库', user.public_repos, '#38bdf8', 'REPOSITORIES', 'M4 3h12v18H4zM8 7h4M8 11h4M8 15h4M16 8h4v13h-4'],
+    ['原创仓库获星', stars, '#a78bfa', 'STARS', 'm12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z'],
+    ['关注者', user.followers, '#34d399', 'FOLLOWERS', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M17 4a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87'],
+    ['正在关注', user.following, '#fbbf24', 'FOLLOWING', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M17 8h6M20 5v6'],
   ];
-  const cards = entries.map(([label, value, color, icon], index) => {
+  const cards = entries.map(([label, value, color, caption, icon], index) => {
     const x = 24 + index * 232;
     const valueSize = Math.min(38, 170 / Math.max(1, String(value).length) / 0.65);
     return `<g transform="translate(${x} 76)">` +
-      `<rect width="216" height="132" rx="14" fill="#162238" stroke="#29384e"/>` +
-      `<rect x="16" y="18" width="36" height="36" rx="10" fill="${color}" fill-opacity=".12"/>` +
-      `<path transform="translate(22 24)" d="${icon}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-      text(16, 94, value, valueSize) + text(16, 116, label, 12, '#94a3b8') +
+      `<rect width="216" height="142" rx="16" fill="url(#stats-card)" stroke="#31435d"/>` +
+      `<rect x="18" width="48" height="3" rx="1.5" fill="${color}" fill-opacity=".85"/>` +
+      `<rect x="158" y="17" width="40" height="40" rx="12" fill="${color}" fill-opacity=".10" stroke="${color}" stroke-opacity=".22"/>` +
+      `<path transform="translate(166 25)" d="${icon}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` +
+      text(18, 35, label, 14, '#dbe7f5') +
+      `<text x="18" y="55" font-size="9" letter-spacing="1.1" fill="#8194ad">${caption}</text>` +
+      `<text x="18" y="111" font-size="${valueSize}" font-weight="600" fill="#f8fafc">${escapeXml(value)}</text>` +
+      `<path d="M18 127H198" stroke="#33465e" stroke-opacity=".8"/>` +
       `</g>`;
   }).join('');
   return svg('GitHub 概览', entries.map(([label, value]) => `${label}: ${value}`).join('; '),
-    960, 232, text(24, 35, 'GitHub 概览', 21) +
-    text(24, 57, '公开资料 · 获星数统计原创仓库，包含已归档仓库', 12, '#94a3b8') + cards);
+    960, 242,
+    `<defs><linearGradient id="stats-card" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" stop-color="#1b2c43"/><stop offset="1" stop-color="#121e30"/>` +
+    `</linearGradient></defs>` +
+    `<g font-family="Microsoft YaHei, Noto Sans CJK SC, Arial, sans-serif">` +
+    `<circle cx="29" cy="28" r="4" fill="#38bdf8"/>` +
+    text(42, 35, 'GitHub 概览', 21, '#f8fafc') +
+    text(24, 57, '公开资料 · 获星数统计原创仓库，包含已归档仓库', 12, '#94a3b8') +
+    `<text x="936" y="34" text-anchor="end" font-size="10" letter-spacing="1.4" fill="#8194ad">PUBLIC PROFILE</text>` +
+    cards + `</g>`);
 }
 
 export function flattenDays(calendar) {
@@ -86,7 +98,7 @@ export function renderSnake(calendar) {
     cells + animation + text(24, 225, `${dateRange} · animated contribution history`, 12, '#94a3b8'));
 }
 
-export function renderWeeklyCommits(contributions, calendar) {
+function calendarWeeks(calendar) {
   const days = flattenDays(calendar);
   const today = new Date().toISOString().slice(0, 10);
   const firstDate = days[0]?.date ?? today;
@@ -104,6 +116,20 @@ export function renderWeeklyCommits(contributions, calendar) {
     date.setUTCDate(date.getUTCDate() + index * 7);
     return date.toISOString().slice(0, 10);
   });
+  return { firstDate, lastDate, weeks, startOfWeek };
+}
+
+function smoothLine(points) {
+  return points.map(([x, y], index) => {
+    if (index === 0) return `M${x},${y}`;
+    const [previousX, previousY] = points[index - 1];
+    const midpointX = (previousX + x) / 2;
+    return `C${midpointX},${previousY} ${midpointX},${y} ${x},${y}`;
+  }).join(' ');
+}
+
+export function renderWeeklyCommits(contributions, calendar, includePrivate = false) {
+  const { firstDate, lastDate, weeks, startOfWeek } = calendarWeeks(calendar);
   const totals = new Map(weeks.map((week) => [week, 0]));
   for (const contribution of contributions) {
     const week = startOfWeek(contribution.occurredAt);
@@ -127,12 +153,7 @@ export function renderWeeklyCommits(contributions, calendar) {
     return `<path d="M${left} ${y}H${right}" stroke="#334155" stroke-width="1"/>` +
       text(16, y + 4, value, 10, '#94a3b8');
   }).join('');
-  const line = points.map(([x, y], index) => {
-    if (index === 0) return `M${x},${y}`;
-    const [previousX, previousY] = points[index - 1];
-    const midpointX = (previousX + x) / 2;
-    return `C${midpointX},${previousY} ${midpointX},${y} ${x},${y}`;
-  }).join(' ');
+  const line = smoothLine(points);
   const area = `${line} L${points.at(-1)[0]},${bottom} L${points[0][0]},${bottom} Z`;
   const markers = points.map(([x, y], index) =>
     `<circle cx="${x}" cy="${y}" r="2.5" fill="#38bdf8"><title>${weeks[index]} 当周：${values[index]} 次提交</title></circle>`).join('');
@@ -142,11 +163,14 @@ export function renderWeeklyCommits(contributions, calendar) {
     const [x] = points[index];
     return text(x, 263, month, 10, '#94a3b8');
   }).join('');
-  return svg('每周提交频率',
-    `按周汇总 GitHub 贡献图中的提交数，统计最多 100 个仓库的默认分支贡献。${firstDate} 至 ${lastDate}。`,
+  const scope = includePrivate
+    ? '贡献图提交次数及补充的可访问私有仓库默认分支提交'
+    : '贡献图中的每周默认分支提交次数';
+  return svg('周 T 图',
+    `T 是 GitHub ${scope}，贡献图仓库最多 100 个，补充提交按 UTC 提交时间计数。${firstDate} 至 ${lastDate}。`,
     width, 286,
-    text(24, 35, '每周提交频率', 21) +
-    text(24, 59, `默认分支提交数 · ${firstDate} — ${lastDate}`, 12, '#94a3b8') +
+    text(24, 35, '周 T 图', 21) +
+    text(24, 59, `T：${scope} · ${firstDate} — ${lastDate}`, 12, '#94a3b8') +
     `<defs><linearGradient id="commit-area" x1="0" y1="0" x2="0" y2="1">` +
     `<stop offset="0" stop-color="#a78bfa" stop-opacity=".55"/><stop offset="1" stop-color="#34d399" stop-opacity=".08"/>` +
     `</linearGradient></defs>` +
@@ -155,11 +179,187 @@ export function renderWeeklyCommits(contributions, calendar) {
     markers + labels);
 }
 
-export function renderAssets(user, repositories, calendar, weeklyCommits) {
+export function renderWeeklyChanges(commits, calendar, includePrivate = false) {
+  const { firstDate, lastDate, weeks, startOfWeek } = calendarWeeks(calendar);
+  const totals = new Map(weeks.map((week) => [week, { additions: 0, deletions: 0 }]));
+  for (const commit of commits) {
+    const date = commit.committedDate.slice(0, 10);
+    if (date < firstDate || date > lastDate) continue;
+    const total = totals.get(startOfWeek(date));
+    if (total) {
+      total.additions += commit.additions;
+      total.deletions += commit.deletions;
+    }
+  }
+  const values = weeks.map((week) => totals.get(week));
+  const max = Math.max(1, ...values.map(({ additions, deletions }) => additions + deletions));
+  const left = 64;
+  const right = 936;
+  const top = 82;
+  const bottom = 238;
+  const step = (right - left) / weeks.length;
+  const barWidth = Math.min(20, step * 0.75);
+  const grid = Array.from({ length: 4 }, (_, index) => {
+    const y = top + index * (bottom - top) / 3;
+    return `<path d="M${left} ${y}H${right}" stroke="#334155"/>` +
+      text(4, y + 4, Math.round(max * (3 - index) / 3), 10, '#94a3b8');
+  }).join('');
+  const bars = values.map(({ additions, deletions }, index) => {
+    const x = left + index * step + (step - barWidth) / 2;
+    const addedHeight = additions / max * (bottom - top);
+    const deletedHeight = deletions / max * (bottom - top);
+    return `<g><title>${weeks[index]} 当周：新增 ${additions} 行，删除 ${deletions} 行</title>` +
+      `<rect x="${x}" y="${bottom - addedHeight}" width="${barWidth}" height="${addedHeight}" fill="#34d399"/>` +
+      `<rect x="${x}" y="${bottom - addedHeight - deletedHeight}" width="${barWidth}" height="${deletedHeight}" fill="#f87171"/></g>`;
+  }).join('');
+  const labels = weeks.map((week, index) => {
+    if (index > 0 && week.slice(0, 7) === weeks[index - 1].slice(0, 7)) return '';
+    return text(left + index * step, 263, week.slice(0, 7), 10, '#94a3b8');
+  }).join('');
+  const scope = includePrivate ? '公开及可访问的私有仓库' : '公开仓库';
+  return svg('每周提交改动量',
+    `${scope}默认分支中，按提交时间统计作者的新增和删除行数；贡献列表最多 100 个仓库。${firstDate} 至 ${lastDate}。行数不代表工作量或质量。`,
+    960, 286, text(24, 35, '每周提交改动量', 21) +
+    text(24, 59, `${scope} · 新增 / 删除行数 · ${firstDate} — ${lastDate}`, 12, '#94a3b8') +
+    text(720, 59, '■ 新增', 12, '#34d399') + text(810, 59, '■ 删除', 12, '#f87171') +
+    grid + bars + labels);
+}
+
+const ratioSeries = [
+  ['sizeRatio', '#34d399'],
+  ['lineRatio', '#fbbf24'],
+];
+
+function ratioTooltip(period, value, daily) {
+  return `${period} ${daily ? '当天' : '当周'}：提交 ${value.count} 次；` +
+    `新增文件 ${value.addedBytes} 字节；删除文件 ${value.removedBytes} 字节；` +
+    `新增 ${value.additions} 行；删除 ${value.deletions} 行；Q1 ${value.sizeRatio}；Q2 ${value.lineRatio}`;
+}
+
+function ratioGradients() {
+  return ratioSeries.map(([key, color]) =>
+    `<linearGradient id="ratio-${key}" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0" stop-color="${color}" stop-opacity=".3"/>` +
+    `<stop offset="1" stop-color="${color}" stop-opacity=".03"/></linearGradient>`).join('');
+}
+
+function ratioAxis(max, top, bottom, left, right, labelX, fontSize) {
+  const y = (value) => bottom - (value + max) / (2 * max) * (bottom - top);
+  const ticks = [-max, -max / 2, 0, max / 2, max];
+  const grid = ticks.map((value) => {
+    const position = y(value);
+    return `<path d="M${left} ${position}H${right}" stroke="${value === 0 ? '#94a3b8' : '#334155'}"/>` +
+      text(labelX, position + 4, value, fontSize, '#94a3b8');
+  }).join('');
+  return { y, grid };
+}
+
+function ratioPaths(entries, key, color, y, radius, daily) {
+  const points = entries.map(({ x, value }) => [x, y(value[key])]);
+  const line = smoothLine(points);
+  const area = `${line} L${points.at(-1)[0]},${y(0)} L${points[0][0]},${y(0)} Z`;
+  const markers = entries.map(({ x, date, value }) =>
+    `<circle cx="${x}" cy="${y(value[key])}" r="${radius}" fill="${color}">` +
+    `<title>${ratioTooltip(date, value, daily)}</title></circle>`).join('');
+  return {
+    area: `<path d="${area}" fill="url(#ratio-${key})"/>`,
+    line: `<path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${markers}`,
+  };
+}
+
+function renderDailyRatioChart(periods, values, firstDate, lastDate, max, scope) {
+  const left = 64;
+  const right = 920;
+  const top = 100;
+  const bottom = 256;
+  const x = (index) => periods.length === 1 ? (left + right) / 2 : left + index * (right - left) / (periods.length - 1);
+  const { y, grid } = ratioAxis(max, top, bottom, left, right, 4, 10);
+  const entries = values.map((value, index) => ({ value, date: periods[index], x: x(index) }));
+  const series = ratioSeries.map(([key, color]) => ratioPaths(entries, key, color, y, 3, true));
+  const labels = periods.map((date, index) => text(x(index) - 13, 280, date.slice(5), 10, '#94a3b8')).join('');
+  const description = `最近 14 天（不足时显示可用日期），按 UTC 日期统计，${firstDate} 至 ${lastDate}。纵轴线性显示 Q 原值，仅统计${scope}默认分支。Q1 是新增和删除文件字节数的以 10 为底的对数差；Q2 是新增和删除行数的以 10 为底的对数差。零量的对数项按零处理；对数差不代表工作量。`;
+  return svg('近两周日 Q 图', description, 960, 310,
+    text(24, 35, '近两周日 Q 图', 21) +
+    text(24, 58, `${scope} · UTC 日期 · 纵轴 Q 原值 · ${firstDate} — ${lastDate}`, 12, '#94a3b8') +
+    text(24, 79, '■ Q1 文件大小对数差', 12, '#34d399') +
+    text(260, 79, '■ Q2 行数对数差', 12, '#fbbf24') +
+    `<defs>${ratioGradients()}</defs>` + grid +
+    series.map((item) => item.area).join('') + series.map((item) => item.line).join('') + labels);
+}
+
+function renderRatios(commits, calendar, daily, includePrivate) {
+  const { firstDate: calendarFirstDate, lastDate, weeks, startOfWeek } = calendarWeeks(calendar);
+  const recentStart = new Date(Date.parse(`${lastDate}T00:00:00Z`) - 13 * 86_400_000).toISOString().slice(0, 10);
+  const firstDate = daily && recentStart > calendarFirstDate ? recentStart : calendarFirstDate;
+  const periods = daily ? Array.from({
+    length: Math.round((Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${firstDate}T00:00:00Z`)) / 86_400_000) + 1,
+  }, (_, index) => new Date(Date.parse(`${firstDate}T00:00:00Z`) + index * 86_400_000).toISOString().slice(0, 10)) : weeks;
+  const periodFor = daily ? (date) => date.slice(0, 10) : startOfWeek;
+  const totals = new Map(periods.map((period) => [period, {
+    count: 0, addedBytes: 0, removedBytes: 0, additions: 0, deletions: 0,
+  }]));
+  for (const commit of commits) {
+    const date = commit.committedDate.slice(0, 10);
+    if (date < firstDate || date > lastDate) continue;
+    const total = totals.get(periodFor(date));
+    if (!total) continue;
+    total.count += 1;
+    for (const key of ['addedBytes', 'removedBytes', 'additions', 'deletions']) total[key] += commit[key];
+  }
+  const values = periods.map((period) => {
+    const total = totals.get(period);
+    const ratio = (added, removed) => (added === 0 ? 0 : Math.log10(added)) - (removed === 0 ? 0 : Math.log10(removed));
+    return {
+      ...total,
+      sizeRatio: ratio(total.addedBytes, total.removedBytes),
+      lineRatio: ratio(total.additions, total.deletions),
+    };
+  });
+  const max = Math.ceil(Math.max(1, ...values.flatMap(({ sizeRatio, lineRatio }) =>
+    [Math.abs(sizeRatio), Math.abs(lineRatio)])));
+  const scope = includePrivate ? '公开及可访问的私有仓库' : '公开仓库';
+  if (daily) return renderDailyRatioChart(periods, values, firstDate, lastDate, max, scope);
+  const left = 64;
+  const right = 936;
+  const top = 100;
+  const bottom = 256;
+  const x = (index) => periods.length === 1 ? (left + right) / 2 : left + index * (right - left) / (periods.length - 1);
+  const { y, grid } = ratioAxis(max, top, bottom, left, right, 4, 10);
+  const entries = values.map((value, index) => ({ value, date: periods[index], x: x(index) }));
+  const series = ratioSeries.map(([key, color]) => ratioPaths(entries, key, color, y, 3, false));
+  const monthLabels = periods.flatMap((period, index) =>
+    index > 0 && period.slice(0, 7) === periods[index - 1].slice(0, 7)
+      ? [] : [{ month: period.slice(0, 7), position: x(index) }]);
+  const labels = monthLabels.map((label, index) => {
+    return text(label.position, 280, label.month, 10, '#94a3b8');
+  }).join('');
+  const title = '周 Q 图';
+  return svg(title,
+    `周日开始，${firstDate} 至 ${lastDate}。Q 为${scope}默认分支新增和删除量的对数差。Q1 是新增和删除文件字节数的以 10 为底的对数差；Q2 是新增和删除行数的以 10 为底的对数差。零量的对数项按零处理；纵轴线性显示 Q 原值，对数差不代表工作量。`,
+    960, 310, text(24, 35, title, 21) +
+    text(24, 58, `Q：${scope}默认分支增删量的对数差 · ${firstDate} — ${lastDate}`, 12, '#94a3b8') +
+    text(24, 79, '■ Q1：新增与删除文件字节数的对数差', 12, '#34d399') +
+    text(430, 79, '■ Q2：新增与删除行数的对数差', 12, '#fbbf24') +
+    `<defs>${ratioGradients()}</defs>` + grid +
+    series.map((item) => item.area).join('') + series.map((item) => item.line).join('') + labels);
+}
+
+export function renderWeeklyRatios(commits, calendar, includePrivate = false) {
+  return renderRatios(commits, calendar, false, includePrivate);
+}
+
+export function renderDailyRatios(commits, calendar, includePrivate = false) {
+  return renderRatios(commits, calendar, true, includePrivate);
+}
+
+export function renderAssets(user, repositories, calendar, weeklyCommits, changes = [], includePrivate = false) {
   return {
     'stats.svg': renderStats(user, repositories),
     ...(calendar ? {
-      'commits.svg': renderWeeklyCommits(weeklyCommits, calendar),
+      'commits.svg': renderWeeklyCommits(weeklyCommits, calendar, includePrivate),
+      'changes.svg': renderWeeklyChanges(changes, calendar, includePrivate),
+      'ratios.svg': renderWeeklyRatios(changes, calendar, includePrivate),
+      'daily-ratios.svg': renderDailyRatios(changes, calendar, includePrivate),
       'snake.svg': renderSnake(calendar),
     } : {}),
   };

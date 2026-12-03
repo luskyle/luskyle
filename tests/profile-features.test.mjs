@@ -7,10 +7,10 @@ import { XMLValidator } from 'fast-xml-parser';
 import {
   validateConfig, renderFeatured, renderRecent, renderReleases,
   fetchCalendar, fetchContributionData, parseFeed, fetchArticles, updateReadme, sectionNames,
-  fetchPinnedRepositories, renderPinnedRepositories,
+  fetchPinnedRepositories, renderPinnedRepositories, fetchFileChangeSizes,
 } from '../scripts/update-readme.mjs';
 import {
-  escapeXml, renderStats, renderAssets, contributionStreaks, renderSnake, renderWeeklyCommits,
+  escapeXml, renderStats, renderAssets, contributionStreaks, renderSnake, renderWeeklyCommits, renderWeeklyChanges, renderWeeklyRatios, renderDailyRatios,
 } from '../scripts/charts.mjs';
 
 const config = {
@@ -37,11 +37,23 @@ const calendar = {
     { date: '2026-10-11', contributionCount: 0 },
   ] }],
 };
-const graphql = async () => ({
-  data: { user: { contributionsCollection: {
+const oid = 'a'.repeat(40);
+const oldOid = 'b'.repeat(40);
+const graphql = async (body) => body?.query.includes('file0: object') ? ({
+  data: { node: {
+    file0: { __typename: 'Blob', byteSize: 100 },
+    file1: { __typename: 'Blob', byteSize: 25 },
+  } },
+}) : body?.variables?.repository ? ({
+  data: { node: { defaultBranchRef: { target: { history: {
+    nodes: [{ oid, committedDate: '2026-10-06T12:00:00Z', additions: 20, deletions: 4 }],
+    pageInfo: { hasNextPage: false, endCursor: null },
+  } } } } },
+}) : ({
+  data: { user: { id: 'user-id', contributionsCollection: {
     contributionCalendar: calendar,
     commitContributionsByRepository: [{
-      repository: { nameWithOwner: 'example/demo' },
+      repository: { id: 'repo-id', nameWithOwner: 'example/demo', isPrivate: false },
       contributions: { nodes: [
         { occurredAt: '2026-10-06T00:00:00Z', commitCount: 2 },
         { occurredAt: '2026-09-06T00:00:00Z', commitCount: 3 },
@@ -54,7 +66,7 @@ test('profile configuration validates arrays, safe repo names and HTTPS feeds', 
   assert.deepEqual(validateConfig(config), config);
   for (const invalid of [
     { featuredRepositories: null }, { featuredRepositories: ['../secret'] },
-    { featuredSource: 'unknown' },
+    { featuredSource: 'unknown' }, { includePrivateContributions: 'true' },
   ]) {
     assert.throws(() => validateConfig({ ...config, ...invalid }));
   }
@@ -153,8 +165,8 @@ test('release list excludes drafts and prereleases, sorts and caps at five', () 
 test('contribution API never substitutes events for contributions or hides GraphQL errors', async () => {
   assert.equal(await fetchCalendar('example', '', () => { throw new Error('Must not request'); }), null);
   assert.deepEqual(await fetchCalendar('example', 'fixture-token', async (body) => {
-    assert.deepEqual(body.variables, { login: 'example' });
-    return graphql();
+    if (!body.variables.repository) assert.deepEqual(body.variables, { login: 'example' });
+    return graphql(body);
   }), calendar);
   await assert.rejects(fetchCalendar('example', 'fixture-token', async () => ({
     errors: [{ message: 'Denied' }],
@@ -167,16 +179,191 @@ test('contribution API never substitutes events for contributions or hides Graph
     } } },
   })), /与每日合计 9 不一致/);
   const stats = await fetchContributionData('example', 'fixture-token', async (body) => {
-    assert.match(body.query, /commitContributionsByRepository\(maxRepositories: 100\)/);
-    return graphql();
+    if (!body.variables.repository) assert.match(body.query, /commitContributionsByRepository\(maxRepositories: 100\)/);
+    return graphql(body);
   });
   assert.equal(stats.commits[0].commitCount, 2);
+  assert.equal(stats.changes[0].additions, 20);
   await assert.rejects(fetchContributionData('example', 'fixture-token', async () => ({
     data: { user: { contributionsCollection: {
       contributionCalendar: calendar,
       commitContributionsByRepository: [{ contributions: { nodes: [{ occurredAt: 'invalid', commitCount: -1 }] } }],
     } } },
   })), /无效的提交贡献记录/);
+});
+
+test('commit change history paginates private repositories only when enabled and rejects incomplete results', async () => {
+  const collection = await graphql();
+  collection.data.user.contributionsCollection.commitContributionsByRepository.push({
+    repository: { id: 'private-id', nameWithOwner: 'example/private', isPrivate: true }, contributions: { nodes: [] },
+  });
+  const calls = [];
+  const fetchPages = async (body) => {
+    if (body.query.includes('viewer { repositories')) {
+      const second = body.variables.cursor === 'private-next';
+      return { data: { viewer: { repositories: {
+        nodes: second
+          ? [{ id: 'hidden-id', nameWithOwner: 'example/hidden', isPrivate: true },
+            { id: 'empty-id', nameWithOwner: 'example/empty', isPrivate: true }]
+          : [{ id: 'private-id', nameWithOwner: 'example/private', isPrivate: true }],
+        pageInfo: { hasNextPage: !second, endCursor: second ? null : 'private-next' },
+      } } } };
+    }
+    if (!body.variables.repository) return collection;
+    calls.push(body.variables);
+    if (body.variables.repository === 'empty-id') return { data: { node: { defaultBranchRef: null } } };
+    const second = body.variables.cursor === 'next';
+    return { data: { node: { defaultBranchRef: { target: { history: {
+      nodes: [{ oid, committedDate: '2026-10-06T12:00:00Z', additions: second ? 7 : 20, deletions: 3 }],
+      pageInfo: { hasNextPage: !second, endCursor: 'next' },
+    } } } } } };
+  };
+  const result = await fetchContributionData('example', 'token', fetchPages);
+  assert.equal(result.changes.length, 2);
+  assert.deepEqual(calls.map((call) => call.cursor), [null, 'next']);
+  assert.ok(calls.every((call) => call.repository === 'repo-id' && call.author === 'user-id'));
+  assert.equal(calls[0].since, '2026-10-05T00:00:00Z');
+  assert.equal(calls[0].until, '2026-10-11T23:59:59Z');
+  calls.length = 0;
+  const withPrivate = await fetchContributionData('example', 'token', fetchPages, true);
+  assert.equal(withPrivate.changes.length, 6);
+  assert.deepEqual(calls.map((call) => [call.repository, call.cursor]), [
+    ['repo-id', null], ['repo-id', 'next'], ['private-id', null], ['private-id', 'next'],
+    ['hidden-id', null], ['hidden-id', 'next'], ['empty-id', null],
+  ]);
+  assert.deepEqual(withPrivate.commits.slice(-2), [
+    { occurredAt: '2026-10-06T12:00:00Z', commitCount: 1 },
+    { occurredAt: '2026-10-06T12:00:00Z', commitCount: 1 },
+  ]);
+  await assert.rejects(fetchContributionData('example', 'token', async (body) => {
+    if (body.variables.repository === 'private-id') return { errors: [{ message: 'example/private' }] };
+    return fetchPages(body);
+  }, true), (error) => /私有仓库查询失败/.test(error.message) && !error.message.includes('example/private'));
+  await assert.rejects(fetchContributionData('example', 'token', async (body) =>
+    body.query.includes('viewer { repositories')
+      ? { errors: [{ message: 'example/private denied' }] }
+      : fetchPages(body), true),
+  (error) => /私有仓库列表请求失败/.test(error.message) && !error.message.includes('example/private'));
+  await assert.rejects(fetchContributionData('example', 'token', async (body) =>
+    body.query.includes('viewer { repositories')
+      ? { data: { viewer: { repositories: {
+        nodes: [], pageInfo: { hasNextPage: true, endCursor: 'same' },
+      } } } }
+      : fetchPages(body), true), /私有仓库分页游标/);
+  await assert.rejects(fetchContributionData('example', 'token', async (body) =>
+    body.variables.repository ? { data: { node: null } } : collection), /无效的提交改动量/);
+  await assert.rejects(fetchContributionData('example', 'token', async (body) => {
+    if (!body.variables.repository) return collection;
+    return { data: { node: { defaultBranchRef: { target: { history: {
+      nodes: [], pageInfo: { hasNextPage: true, endCursor: 'same' },
+    } } } } } };
+  }), /分页游标/);
+});
+
+test('file sizes use added and removed blobs, paginate and handle large commits', async () => {
+  const changes = (await fetchContributionData('example', 'token', graphql)).changes;
+  const calls = [];
+  const files = await fetchFileChangeSizes(changes, async (path) => {
+    calls.push(path);
+    if (path.endsWith('page=1')) return { files: [
+      { status: 'added', sha: oid, filename: 'added' }, { status: 'removed', sha: oldOid, filename: 'removed' },
+      ...Array.from({ length: 98 }, () => ({ status: 'modified', sha: oid })),
+    ] };
+    return { files: [{ status: 'renamed', sha: oid }] };
+  }, graphql);
+  assert.equal(calls.length, 2);
+  assert.equal(files[0].addedBytes, 100);
+  assert.equal(files[0].removedBytes, 25);
+  await assert.rejects(fetchFileChangeSizes(changes,
+    async () => ({ files: Array.from({ length: 100 }, () => ({ status: 'modified', sha: oid })) }),
+    graphql), /无法读取超大提交/);
+  await assert.rejects(fetchFileChangeSizes(changes,
+    async () => ({ files: [{ status: 'added', sha: oid, filename: 'added' }] }),
+    async () => ({ data: { node: { file0: null } } })), /有效的文件大小/);
+  const submodule = await fetchFileChangeSizes(changes,
+    async (path) => path.includes('/contents/')
+      ? { type: 'submodule', sha: oid }
+      : { files: [{ status: 'added', sha: oid, filename: 'module' }] },
+    async () => ({ data: { node: { file0: null } } }));
+  assert.equal(submodule[0].addedBytes, 0);
+  const bigCommit = { files: Array.from({ length: 100 }, () => ({ status: 'modified', sha: oid })),
+    commit: { tree: { sha: oid } }, parents: [{ sha: oldOid }] };
+  const treeRequest = async (path) => {
+    if (path.includes('/git/trees/')) return {
+      truncated: false,
+      tree: path.includes(oid)
+        ? [{ type: 'blob', path: 'added', size: 12 }, { type: 'blob', path: 'same', size: 99 }]
+        : [{ type: 'blob', path: 'removed', size: 7 }, { type: 'blob', path: 'same', size: 10 }],
+    };
+    if (path.includes(`/commits/${oldOid}`)) return { commit: { tree: { sha: oldOid } } };
+    return bigCommit;
+  };
+  const large = await fetchFileChangeSizes(changes, treeRequest, graphql);
+  assert.equal(large[0].addedBytes, 12);
+  assert.equal(large[0].removedBytes, 7);
+  await assert.rejects(fetchFileChangeSizes(changes, async (path) =>
+    path.includes('/git/trees/') ? { truncated: true, tree: [] } : treeRequest(path), graphql), /无法完整读取文件树/);
+});
+
+test('private change statistics use the contribution token without exposing repository details', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'profile-private-test-'));
+  const readmePath = join(directory, 'README.md');
+  const originalFetch = globalThis.fetch;
+  const template = sectionNames.map((name) => `<!-- ${name}:START -->\nold\n<!-- ${name}:END -->`).join('\n');
+  try {
+    await writeFile(readmePath, template);
+    const collection = await graphql();
+    const request = async (path) => {
+      if (path === '/users/example') return user;
+      if (path.includes('/repos?')) return [repository];
+      if (path.includes('/releases?')) return [];
+      throw new Error('Public API should not fetch contribution details');
+    };
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, authorization: options.headers.Authorization });
+      if (url.endsWith('/graphql')) {
+        const body = JSON.parse(options.body);
+        const result = body.query.includes('viewer { repositories')
+          ? { data: { viewer: { repositories: {
+            nodes: [{ id: 'private-id', nameWithOwner: 'example/private', isPrivate: true }],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          } } } }
+          : body.variables.repository ? await graphql(body) : collection;
+        return { ok: true, json: async () => result };
+      }
+      return { ok: true, json: async () => ({ files: [
+        { status: 'added', sha: oid, filename: 'secret-file' },
+      ] }) };
+    };
+    const options = {
+      username: 'example', token: 'public-token', contributionsToken: 'contribution-token',
+      readmePath, config: { ...config, includePrivateContributions: true }, request,
+    };
+    await assert.rejects(updateReadme({ ...options, contributionsToken: '' }), /需要单独配置 CONTRIBUTIONS_TOKEN/);
+    assert.equal(await updateReadme(options), true);
+    assert.equal(calls.filter((call) => call.url.includes('/commits/')).length, 2);
+    assert.ok(calls.some((call) => call.url.endsWith('/graphql')));
+    assert.ok(calls.every((call) => call.authorization === 'Bearer contribution-token'));
+    assert.ok(calls.some((call) => call.url.includes('/example/private/commits/')));
+    const chart = await readFile(join(directory, 'assets', 'daily-ratios.svg'), 'utf8');
+    assert.match(chart, /公开及可访问的私有仓库/);
+    assert.match(chart, /2026-10-06 当天：提交 2 次；新增文件 200 字节；删除文件 0 字节；新增 40 行；删除 8 行/);
+    assert.doesNotMatch(chart, /example\/private|secret-file|private-id|contribution-token|aaaaaaaaaa/);
+    const weekly = await readFile(join(directory, 'assets', 'commits.svg'), 'utf8');
+    assert.match(weekly, /2026-10-04 当周：3 次提交/);
+    assert.match(weekly, /补充的可访问私有仓库/);
+    assert.doesNotMatch(weekly, /example\/private|private-id/);
+    const readme = await readFile(readmePath, 'utf8');
+    globalThis.fetch = async () => ({ ok: false, status: 403 });
+    await assert.rejects(updateReadme(options), (error) =>
+      /HTTP 403/.test(error.message) && !error.message.includes('example/private'));
+    assert.equal(await readFile(readmePath, 'utf8'), readme);
+    assert.equal(await readFile(join(directory, 'assets', 'daily-ratios.svg'), 'utf8'), chart);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(directory, { recursive: true });
+  }
 });
 
 test('RSS and Atom parse single/multiple entries with dates and alternate links', () => {
@@ -235,7 +422,7 @@ test('generated SVGs include a dated contribution snake and weekly commit chart'
     { occurredAt: '2026-10-06T00:00:00Z', commitCount: 3 },
   ] };
   const assets = renderAssets(user, [repository], calendar, stats.commits);
-  assert.equal(Object.keys(assets).length, 3);
+  assert.equal(Object.keys(assets).length, 6);
   for (const [name, content] of Object.entries(assets)) {
     assert.equal(XMLValidator.validate(content), true, name);
     assert.match(content, /<title id="title">/);
@@ -245,16 +432,211 @@ test('generated SVGs include a dated contribution snake and weekly commit chart'
   }
   assert.match(assets['snake.svg'], /animateMotion/);
   assert.match(assets['snake.svg'], /2026-10-05 — 2026-10-11/);
-  assert.match(assets['commits.svg'], /每周提交频率/);
+  assert.match(assets['commits.svg'], /周 T 图/);
   assert.match(assets['stats.svg'], /GitHub 概览/);
   assert.match(assets['commits.svg'], /2026-10-05 — 2026-10-11/);
   assert.match(assets['commits.svg'], /2026-10-04 当周：5 次提交/);
-  assert.match(assets['commits.svg'], /默认分支提交数/);
+  assert.match(assets['commits.svg'], /T：贡献图中的每周默认分支提交次数/);
   assert.match(assets['stats.svg'], /公开资料 · 获星数统计原创仓库，包含已归档仓库/);
   assert.equal(XMLValidator.validate(assets['commits.svg']), true);
   assert.match(assets['snake.svg'], /animateMotion/);
   assert.equal(escapeXml('<"&\'>'), '&lt;&quot;&amp;&apos;&gt;');
   assert.doesNotMatch(renderSnake({ totalContributions: 0, weeks: [] }), /animateMotion/);
+});
+
+test('daily ratio chart groups UTC dates separately, includes empty days and clips outside dates', () => {
+  const output = renderDailyRatios([
+    { committedDate: '2026-10-04T23:59:59Z', additions: 999, deletions: 1, addedBytes: 999, removedBytes: 1 },
+    { committedDate: '2026-10-06T12:00:00Z', additions: 20, deletions: 4, addedBytes: 100, removedBytes: 25 },
+    { committedDate: '2026-10-07T00:00:00Z', additions: 5, deletions: 0, addedBytes: 10, removedBytes: 0 },
+    { committedDate: '2026-10-08T00:00:00Z', additions: 2, deletions: 8, addedBytes: 10, removedBytes: 50 },
+    { committedDate: '2026-10-09T00:00:00Z', additions: 0, deletions: 7, addedBytes: 0, removedBytes: 25 },
+  ], calendar);
+  assert.ok(output.includes(`2026-10-06 当天：提交 1 次；新增文件 100 字节；删除文件 25 字节；新增 20 行；删除 4 行；Q1 ${Math.log10(100) - Math.log10(25)}；Q2 ${Math.log10(20) - Math.log10(4)}`));
+  assert.ok(output.includes(`2026-10-07 当天：提交 1 次；新增文件 10 字节；删除文件 0 字节；新增 5 行；删除 0 行；Q1 1；Q2 ${Math.log10(5)}`));
+  assert.ok(output.includes(`2026-10-08 当天：提交 1 次；新增文件 10 字节；删除文件 50 字节；新增 2 行；删除 8 行；Q1 ${Math.log10(10) - Math.log10(50)}；Q2 ${Math.log10(2) - Math.log10(8)}`));
+  assert.ok(output.includes(`2026-10-09 当天：提交 1 次；新增文件 0 字节；删除文件 25 字节；新增 0 行；删除 7 行；Q1 ${-Math.log10(25)}；Q2 ${-Math.log10(7)}`));
+  assert.match(output, /2026-10-05 当天：提交 0 次；新增文件 0 字节；删除文件 0 字节；新增 0 行；删除 0 行；Q1 0；Q2 0/);
+  assert.doesNotMatch(output, /2026-10-04 当天/);
+  assert.match(output, /按 UTC 日期统计/);
+  assert.equal(XMLValidator.validate(output), true);
+  const monthBoundary = renderDailyRatios([
+    { committedDate: '2025-12-20T23:59:59Z', additions: 9999, deletions: 0, addedBytes: 9999, removedBytes: 0 },
+    { committedDate: '2025-12-21T00:00:00Z', additions: 10, deletions: 0, addedBytes: 10, removedBytes: 0 },
+    { committedDate: '2026-01-03T23:59:59Z', additions: 0, deletions: 10, addedBytes: 0, removedBytes: 10 },
+    { committedDate: '2026-01-04T00:00:00Z', additions: 9999, deletions: 0, addedBytes: 9999, removedBytes: 0 },
+  ], { weeks: [{ contributionDays: [
+    { date: '2025-11-30' }, { date: '2026-01-03' },
+  ] }] });
+  assert.equal((monthBoundary.match(/fill="#34d399"><title>\d{4}-\d{2}-\d{2} 当天/g) ?? []).length, 14);
+  assert.match(monthBoundary, /2025-12-21 当天/);
+  assert.match(monthBoundary, /2026-01-03 当天/);
+  assert.doesNotMatch(monthBoundary, /2025-12-20 当天/);
+  assert.doesNotMatch(monthBoundary, /9999/);
+  assert.match(monthBoundary, /2025-12-21 当天：提交 1 次；新增文件 10 字节/);
+  assert.match(monthBoundary, /2026-01-03 当天：提交 1 次；新增文件 0 字节；删除文件 10 字节/);
+  assert.match(monthBoundary, />12-31<\/text>/);
+  assert.match(monthBoundary, />01-01<\/text>/);
+  const singleDay = renderDailyRatios([], { weeks: [{ contributionDays: [
+    { date: '2026-10-11', contributionCount: 0 },
+  ] }] });
+  assert.match(singleDay, /2026-10-11 当天：提交 0 次/);
+  assert.doesNotMatch(singleDay, /NaN|Infinity/);
+});
+
+test('daily chart keeps a shared scale and displays individual dates across months', () => {
+  const dates = ['2026-10-31', '2026-11-01'];
+  const dailyCalendar = { weeks: [{ contributionDays: dates.map((date) => ({ date })) }] };
+  const output = renderDailyRatios(
+    dates.map((date) => ({ committedDate: `${date}T00:00:00Z`, additions: 2, deletions: 1, addedBytes: 10, removedBytes: 5 })),
+    dailyCalendar,
+  );
+  assert.match(output, /纵轴线性显示 Q 原值/);
+  const points = [...output.matchAll(/<circle cx="[^"]+" cy="([^"]+)" r="3" fill="#34d399"><title>(2026-(?:10-31|11-01)) 当天/g)];
+  assert.equal(points.length, 2);
+  assert.deepEqual(points.map((point) => point[2]), dates);
+  assert.equal(points[0][1], points[1][1]);
+  assert.equal(XMLValidator.validate(output), true);
+});
+
+test('weekly change chart sums additions and deletions separately and clips dates', () => {
+  const output = renderWeeklyChanges([
+    { committedDate: '2026-10-06T00:00:00Z', additions: 100, deletions: 20 },
+    { committedDate: '2026-10-07T00:00:00Z', additions: 3, deletions: 9 },
+    { committedDate: '2026-10-04T00:00:00Z', additions: 999, deletions: 999 },
+    { committedDate: '2026-10-11T00:00:00Z', additions: 1, deletions: 2 },
+  ], calendar);
+  assert.match(output, /2026-10-04 当周：新增 103 行，删除 29 行/);
+  assert.match(output, /2026-10-11 当周：新增 1 行，删除 2 行/);
+  assert.doesNotMatch(output, /999/);
+  assert.match(output, /行数不代表工作量或质量/);
+  assert.equal(XMLValidator.validate(output), true);
+});
+
+test('weekly Q chart aggregates changes independently of T', () => {
+  const output = renderWeeklyRatios([
+    { committedDate: '2026-10-06T00:00:00Z', additions: 20, deletions: 4, addedBytes: 100, removedBytes: 25 },
+    { committedDate: '2026-10-07T00:00:00Z', additions: 10, deletions: 6, addedBytes: 50, removedBytes: 25 },
+    { committedDate: '2026-10-11T00:00:00Z', additions: 5, deletions: 0, addedBytes: 10, removedBytes: 0 },
+  ], calendar);
+  assert.ok(output.includes(`2026-10-04 当周：提交 2 次；新增文件 150 字节；删除文件 50 字节；新增 30 行；删除 10 行；Q1 ${Math.log10(150) - Math.log10(50)}；Q2 ${Math.log10(30) - Math.log10(10)}`));
+  assert.ok(output.includes(`2026-10-11 当周：提交 1 次；新增文件 10 字节；删除文件 0 字节；新增 5 行；删除 0 行；Q1 1；Q2 ${Math.log10(5)}`));
+  const removed = renderWeeklyRatios([
+    { committedDate: '2026-10-06T00:00:00Z', additions: 0, deletions: 7, addedBytes: 0, removedBytes: 25 },
+  ], calendar);
+  assert.ok(removed.includes(`2026-10-04 当周：提交 1 次；新增文件 0 字节；删除文件 25 字节；新增 0 行；删除 7 行；Q1 ${-Math.log10(25)}；Q2 ${-Math.log10(7)}`));
+  assert.match(removed, /2026-10-11 当周：提交 0 次；新增文件 0 字节；删除文件 0 字节；新增 0 行；删除 0 行；Q1 0；Q2 0/);
+  const greaterDeletion = renderWeeklyRatios([
+    { committedDate: '2026-10-06T00:00:00Z', additions: 2, deletions: 8, addedBytes: 10, removedBytes: 50 },
+  ], calendar);
+  assert.ok(greaterDeletion.includes(`Q1 ${Math.log10(10) - Math.log10(50)}；Q2 ${Math.log10(2) - Math.log10(8)}`));
+  assert.match(output, /<title id="title">周 Q 图<\/title>/);
+  assert.match(output, /Q1：新增与删除文件字节数的对数差/);
+  assert.match(output, /Q2：新增与删除行数的对数差/);
+  assert.doesNotMatch(output, /ratio-frequency|T 提交次数|T \d+ 次/);
+  assert.doesNotMatch(output, /NaN|Infinity/);
+  assert.equal(XMLValidator.validate(output), true);
+});
+
+test('Q chart labels axis with original peak values', () => {
+  const output = renderWeeklyRatios([
+    { committedDate: '2026-10-06T00:00:00Z', additions: 0, deletions: 0, addedBytes: 1000000, removedBytes: 1 },
+  ], calendar);
+  assert.match(output, /<text x="4" y="104" font-size="10" fill="#94a3b8">6<\/text>/);
+  assert.match(output, /<circle cx="64" cy="100" r="3" fill="#34d399">/);
+  assert.match(output, /Q1 6；Q2 0/);
+  assert.match(output, /纵轴线性显示 Q 原值/);
+});
+
+test('Q charts calculate values when either or both sides equal one', () => {
+  const ratioCalendar = { weeks: [{ contributionDays: [{ date: '2026-10-05' }, { date: '2026-10-27' }] }] };
+  const commits = [
+    { committedDate: '2026-10-06T00:00:00Z', additions: 2, deletions: 4, addedBytes: 2, removedBytes: 4 },
+    { committedDate: '2026-10-14T00:00:00Z', additions: 1, deletions: 1, addedBytes: 2, removedBytes: 1 },
+    { committedDate: '2026-10-20T00:00:00Z', additions: 0, deletions: 1, addedBytes: 1, removedBytes: 1 },
+    { committedDate: '2026-10-27T00:00:00Z', additions: 1, deletions: 4, addedBytes: 1, removedBytes: 4 },
+  ];
+  for (const render of [renderWeeklyRatios, renderDailyRatios]) {
+    const output = render(commits, ratioCalendar);
+    assert.ok(output.includes(`新增文件 2 字节；删除文件 1 字节；新增 1 行；删除 1 行；Q1 ${Math.log10(2)}；Q2 0`));
+    assert.match(output, /新增文件 1 字节；删除文件 1 字节；新增 0 行；删除 1 行；Q1 0；Q2 0/);
+    assert.ok(output.includes(`新增文件 1 字节；删除文件 4 字节；新增 1 行；删除 4 行；Q1 ${-Math.log10(4)}；Q2 ${-Math.log10(4)}`));
+    assert.doesNotMatch(output, /未定义/);
+    assert.doesNotMatch(output, /ratio-frequency|T 提交次数/);
+    assert.equal(XMLValidator.validate(output), true);
+    assert.doesNotMatch(output, /NaN|Infinity/);
+  }
+});
+
+test('Q charts use a linear raw scale for positive and negative values', () => {
+  const ratioCalendar = { weeks: [{ contributionDays: [{ date: '2026-10-05' }, { date: '2026-11-02' }] }] };
+  const commits = [
+    { committedDate: '2026-10-06T00:00:00Z', additions: 0, deletions: 100, addedBytes: 0, removedBytes: 100 },
+    { committedDate: '2026-10-13T00:00:00Z', additions: 1, deletions: 10, addedBytes: 1, removedBytes: 10 },
+    { committedDate: '2026-10-20T00:00:00Z', additions: 10, deletions: 1, addedBytes: 10, removedBytes: 1 },
+    { committedDate: '2026-10-27T00:00:00Z', additions: 100, deletions: 1, addedBytes: 100, removedBytes: 1 },
+  ];
+  for (const [render, radius, dates] of [
+    [renderWeeklyRatios, 3, ['2026-10-04', '2026-10-11', '2026-10-18', '2026-10-25']],
+    [renderDailyRatios, 3, ['2026-10-20', '2026-10-22', '2026-10-25', '2026-10-27']],
+  ]) {
+    const input = render === renderDailyRatios
+      ? commits.map((commit, index) => ({ ...commit, committedDate: `${dates[index]}T00:00:00Z` }))
+      : commits;
+    const output = render(input, ratioCalendar);
+    const yFor = (date, q) => Number(output.match(new RegExp(
+      `<circle cx="[^"]+" cy="([^"]+)" r="${radius}" fill="#34d399"><title>${date} [^<]+Q1 ${q}；`,
+    ))[1]);
+    const lower = yFor(dates[0], '-2');
+    const negative = yFor(dates[1], '-1');
+    const positive = yFor(dates[2], '1');
+    const upper = yFor(dates[3], '2');
+    const zero = Number(output.match(/<path d="M\d+ ([\d.]+)H\d+" stroke="#94a3b8"\/>/)[1]);
+    assert.ok(Math.abs((negative - zero) - (zero - positive)) < 1e-9);
+    assert.ok(Math.abs((lower - negative) - (negative - zero)) < 1e-9);
+    assert.ok(Math.abs((positive - upper) - (zero - positive)) < 1e-9);
+    assert.match(output, />-1<\/text>/);
+    assert.match(output, />0<\/text>/);
+    assert.match(output, />1<\/text>/);
+    assert.equal(XMLValidator.validate(output), true);
+    assert.doesNotMatch(output, /NaN|Infinity/);
+  }
+});
+
+test('ratio charts plot negative values below zero and fill areas to the zero line', () => {
+  const commits = [
+    { committedDate: '2026-10-06T00:00:00Z', additions: 0, deletions: 10, addedBytes: 10, removedBytes: 0 },
+  ];
+  for (const [render, radius] of [[renderWeeklyRatios, 3], [renderDailyRatios, 3]]) {
+    const output = render(commits, calendar);
+    assert.match(output, /新增文件 10 字节；删除文件 0 字节；新增 0 行；删除 10 行；Q1 1；Q2 -1/);
+    assert.doesNotMatch(output, /NaN|Infinity/);
+    assert.equal(XMLValidator.validate(output), true);
+    const zero = Number(output.match(/<path d="M\d+ ([\d.]+)H\d+" stroke="#94a3b8"\/>/)[1]);
+    const negative = Number(output.match(new RegExp(`<circle cx="[^"]+" cy="([^"]+)" r="${radius}" fill="#fbbf24"><title>2026-10-0[46] [^<]+Q2 -1`))[1]);
+    const positive = Number(output.match(new RegExp(`<circle cx="[^"]+" cy="([^"]+)" r="${radius}" fill="#34d399"><title>2026-10-0[46] [^<]+Q1 1`))[1]);
+    assert.ok(negative > zero && positive < zero);
+    assert.match(output, new RegExp(`L[\\d.]+,${zero} L[\\d.]+,${zero} Z`));
+  }
+});
+
+test('ratio chart uses smooth curves and separate colored areas without covering markers', () => {
+  const output = renderWeeklyRatios([
+    { committedDate: '2026-10-06T00:00:00Z', additions: 20, deletions: 4, addedBytes: 100, removedBytes: 25 },
+  ], calendar);
+  for (const [key, color] of [
+    ['sizeRatio', '#34d399'], ['lineRatio', '#fbbf24'],
+  ]) {
+    assert.match(output, new RegExp(`<linearGradient id="ratio-${key}"[^>]*><stop offset="0" stop-color="${color}"`));
+    assert.match(output, new RegExp(`<path d="M[^"]+ C[^"]+ L[^"]+ Z" fill="url\\(#ratio-${key}\\)"/>`));
+    assert.match(output, new RegExp(`<path d="M[^"]+ C[^"]+" fill="none" stroke="${color}"`));
+  }
+  assert.ok(output.lastIndexOf('fill="url(#ratio-') < output.indexOf('<circle'));
+  const singleWeek = renderWeeklyRatios([], { weeks: [{ contributionDays: [
+    { date: '2026-10-11', contributionCount: 0 },
+  ] }] });
+  assert.equal(XMLValidator.validate(singleWeek), true);
+  assert.doesNotMatch(singleWeek, /NaN|Infinity/);
 });
 
 test('stat cards preserve original star totals and support zero and large counts', () => {
@@ -264,7 +646,9 @@ test('stat cards preserve original star totals and support zero and large counts
     { ...repository, fork: true, stargazers_count: 100 },
   ]);
   assert.match(output, /公开仓库: 3; 原创仓库获星: 5; 关注者: 4; 正在关注: 0/);
-  assert.equal((output.match(/height="132"/g) ?? []).length, 4);
+  for (const label of ['公开仓库', '原创仓库获星', '关注者', '正在关注']) {
+    assert.ok(output.includes(`>${label}</text>`));
+  }
   assert.equal((output.match(/<path transform=/g) ?? []).length, 4);
   assert.equal(XMLValidator.validate(output), true);
   const large = renderStats({ public_repos: 1_000_000_000, followers: 0, following: 0 }, []);
@@ -312,7 +696,7 @@ test('weekly chart smoothly connects peaks and zero weeks with a filled area', (
 test('full update writes every section and chart; repeated update is unchanged; failure preserves files', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'profile-features-test-'));
   const readmePath = join(directory, 'README.md');
-  const template = 'STATIC INTRO\n' + sectionNames.map((name) =>
+  const template = 'STATIC INTRO\n### T、Q 的定义与计算\n规则说明保留\n' + sectionNames.map((name) =>
     `<!-- ${name}:START -->\nold\n<!-- ${name}:END -->`).join('\n') + '\nSTATIC END\n';
   try {
     await writeFile(readmePath, template);
@@ -320,17 +704,24 @@ test('full update writes every section and chart; repeated update is unchanged; 
       if (path === '/users/example') return user;
       if (path.includes('/repos?')) return [repository];
       if (path.includes('/releases?')) return [];
+      if (path.includes('/commits/')) return { files: [
+        { status: 'added', sha: oid, filename: 'added' }, { status: 'removed', sha: oldOid, filename: 'removed' },
+      ] };
       throw new Error(`Unexpected request ${path}`);
     };
-    const options = { username: 'example', token: 'fixture-token', readmePath, config, request, graphql };
+    const options = { username: 'example', token: 'fixture-token', readmePath, config, request, contributionRequest: request, graphql };
     assert.equal(await updateReadme(options), true);
     const result = await readFile(readmePath, 'utf8');
-    assert.ok(result.startsWith('STATIC INTRO\n'));
+    assert.ok(result.startsWith('STATIC INTRO\n### T、Q 的定义与计算\n规则说明保留\n'));
     assert.ok(result.endsWith('\nSTATIC END\n'));
     assert.doesNotMatch(result, /\nold\n/);
     assert.match(result, /snake\.svg/);
     assert.match(result, /commits\.svg/);
-    assert.match(result, /每周提交频率/);
+    assert.doesNotMatch(result, /changes\.svg/);
+    assert.match(result, /ratios\.svg/);
+    assert.match(result, /daily-ratios\.svg/);
+    assert.match(result, /!\[周 T 图\]\(\.\/assets\/commits\.svg\)/);
+    assert.match(result, /!\[周 Q 图\]\(\.\/assets\/ratios\.svg\)/);
     assert.doesNotMatch(result, /最近公开活动|公开活动数量|语言分布|最近 Pull Request|开源贡献/);
     assert.doesNotMatch(result, /最近动态|最新文章|UPDATES:START|BLOG:START/);
     assert.doesNotMatch(result, /ABOUT:|关注方向|正在做|正在学/);
@@ -338,18 +729,23 @@ test('full update writes every section and chart; repeated update is unchanged; 
     assert.match(result, /mailto:public%40example\.com/);
     assert.match(result, /https:\/\/example\.com/);
     const assetNames = await readdir(join(directory, 'assets'));
-    assert.equal(assetNames.length, 3);
+    assert.equal(assetNames.length, 6);
     const previousAssets = await Promise.all(assetNames.map((name) =>
       readFile(join(directory, 'assets', name), 'utf8')));
+    assert.match(await readFile(join(directory, 'assets', 'changes.svg'), 'utf8'),
+      /2026-10-04 当周：新增 20 行，删除 4 行/);
     assert.equal(await updateReadme(options), false);
     await assert.rejects(updateReadme({ ...options, graphql: async () => ({ errors: [{ message: 'Failed' }] }) }), /Failed/);
+    await assert.rejects(updateReadme({ ...options, graphql: async (body) =>
+      body.variables.repository ? { errors: [{ message: 'History unavailable' }] } : graphql(body),
+    }), /History unavailable/);
     assert.equal(await readFile(readmePath, 'utf8'), result);
     assert.deepEqual(await Promise.all(assetNames.map((name) =>
       readFile(join(directory, 'assets', name), 'utf8'))), previousAssets);
     let contributionRequested = false;
     assert.equal(await updateReadme({
       ...options, token: '', contributionsToken: 'dedicated-fixture-token',
-      graphql: async () => { contributionRequested = true; return graphql(); },
+      graphql: async (body) => { contributionRequested = true; return graphql(body); },
     }), false);
     assert.equal(contributionRequested, true);
     const pinnedOptions = {

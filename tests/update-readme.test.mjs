@@ -59,6 +59,9 @@ test('API errors are explicit and tokens are optional', async () => {
   }
   await assert.rejects(githubRequest('/users/example', undefined,
     async () => ({ ok: false, status: 403 })), /HTTP 403/);
+  await assert.rejects(githubRequest('/repos/example/private/commits/secret', 'test-token',
+    async () => ({ ok: false, status: 403 }), undefined, true),
+  (error) => /HTTP 403/.test(error.message) && !error.message.includes('example/private'));
 });
 
 test('end-to-end update paginates, preserves static text and is idempotent', async () => {

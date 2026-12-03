@@ -51,7 +51,7 @@ export function renderRepositories(repositories, limit = 6) {
   ].join('\n');
 }
 
-export async function githubRequest(path, token, fetchImpl = fetch, body) {
+export async function githubRequest(path, token, fetchImpl = fetch, body, redactPath = false) {
   const headers = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
@@ -64,12 +64,15 @@ export async function githubRequest(path, token, fetchImpl = fetch, body) {
     ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
-    throw new Error(`GitHub API ${path} 返回 HTTP ${response.status}；请检查用户名、Token 和 API 限额。`);
+    throw new Error(`GitHub API ${redactPath ? '贡献数据请求' : path} 返回 HTTP ${response.status}；请检查用户名、Token 和 API 限额。`);
   }
   return response.json();
 }
 
 export function validateConfig(config) {
+  if (config.includePrivateContributions !== undefined && typeof config.includePrivateContributions !== 'boolean') {
+    throw new Error('includePrivateContributions 必须是布尔值。');
+  }
   if (config.featuredSource !== undefined && !['manual', 'pinned'].includes(config.featuredSource)) {
     throw new Error('featuredSource 必须是 manual 或 pinned。');
   }
@@ -149,10 +152,10 @@ export function renderReleases(releases) {
     : '公开原创仓库暂无正式 Release。';
 }
 
-export async function fetchContributionData(username, token, graphql = (body) => githubRequest('/graphql', token, fetch, body)) {
+export async function fetchContributionData(username, token, graphql = (body) => githubRequest('/graphql', token, fetch, body), includePrivate = false) {
   if (!token) return null;
   const data = await graphql({
-    query: 'query($login: String!) { user(login: $login) { contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount } } } commitContributionsByRepository(maxRepositories: 100) { repository { nameWithOwner } contributions(first: 100) { nodes { occurredAt commitCount } } } } } }',
+    query: 'query($login: String!) { user(login: $login) { id contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount } } } commitContributionsByRepository(maxRepositories: 100) { repository { id nameWithOwner isPrivate } contributions(first: 100) { nodes { occurredAt commitCount } } } } } }',
     variables: { login: username },
   });
   if (data.errors?.length) throw new Error(`贡献数据请求失败：${data.errors.map((error) => error.message).join('; ')}`);
@@ -182,7 +185,205 @@ export async function fetchContributionData(username, token, graphql = (body) =>
       throw new Error('GitHub GraphQL 返回了无效的提交贡献记录。');
     }
   }
-  return { calendar, commits };
+  const authorId = data.data.user.id;
+  if (typeof authorId !== 'string' || !authorId) throw new Error('GitHub GraphQL 未返回有效的用户 ID。');
+  const days = calendar.weeks.flatMap((week) => week.contributionDays);
+  if (!days.length) throw new Error('GitHub GraphQL 返回的贡献日历为空。');
+  const since = `${days[0].date}T00:00:00Z`;
+  const until = `${days.at(-1).date}T23:59:59Z`;
+  const historyRepositories = repositories.map(({ repository }) => ({ repository, discoveredPrivate: false }));
+  if (includePrivate) {
+    const knownIds = new Set(historyRepositories.map(({ repository }) => repository?.id));
+    const seenCursors = new Set();
+    let cursor = null;
+    do {
+      const result = await graphql({
+        query: 'query($cursor: String) { viewer { repositories(first: 100, after: $cursor, privacy: PRIVATE, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) { nodes { id nameWithOwner isPrivate } pageInfo { hasNextPage endCursor } } } }',
+        variables: { cursor },
+      });
+      if (result.errors?.length) throw new Error('私有仓库列表请求失败，请检查权限和 API 限额。');
+      const page = result.data?.viewer?.repositories;
+      if (!Array.isArray(page?.nodes) || typeof page.pageInfo?.hasNextPage !== 'boolean' ||
+        page.nodes.some((repository) => !repository || typeof repository.id !== 'string' || !repository.id ||
+          typeof repository.nameWithOwner !== 'string' ||
+          !/^[a-z\d_.-]+\/[a-z\d_.-]+$/i.test(repository.nameWithOwner) || repository.isPrivate !== true)) {
+        throw new Error('GitHub GraphQL 返回了无效的私有仓库列表。');
+      }
+      for (const repository of page.nodes) {
+        if (!knownIds.has(repository.id)) {
+          historyRepositories.push({ repository, discoveredPrivate: true });
+          knownIds.add(repository.id);
+        }
+      }
+      if (!page.pageInfo.hasNextPage) break;
+      cursor = page.pageInfo.endCursor;
+      if (typeof cursor !== 'string' || !cursor || seenCursors.has(cursor)) {
+        throw new Error('GitHub GraphQL 返回了无效的私有仓库分页游标。');
+      }
+      seenCursors.add(cursor);
+    } while (true);
+  }
+  const changes = [];
+  for (const { repository, discoveredPrivate } of historyRepositories) {
+    if (!repository || typeof repository.id !== 'string' || typeof repository.nameWithOwner !== 'string' ||
+      !/^[a-z\d_.-]+\/[a-z\d_.-]+$/i.test(repository.nameWithOwner) || typeof repository.isPrivate !== 'boolean') {
+      throw new Error('GitHub GraphQL 返回了无效的贡献仓库。');
+    }
+    if (repository.isPrivate && !includePrivate) continue;
+    let cursor = null;
+    const seenCursors = new Set();
+    do {
+      const historyResult = await graphql({
+        query: 'query($repository: ID!, $author: ID!, $since: GitTimestamp!, $until: GitTimestamp!, $cursor: String) { node(id: $repository) { ... on Repository { defaultBranchRef { target { ... on Commit { history(first: 100, after: $cursor, author: { id: $author }, since: $since, until: $until) { nodes { oid committedDate additions deletions } pageInfo { hasNextPage endCursor } } } } } } } }',
+        variables: { repository: repository.id, author: authorId, since, until, cursor },
+      });
+      if (historyResult.errors?.length) {
+        const detail = repository.isPrivate ? '私有仓库查询失败，请检查权限和 API 限额。' : historyResult.errors.map((error) => error.message).join('; ');
+        throw new Error(`提交改动量请求失败：${detail}`);
+      }
+      if (discoveredPrivate && historyResult.data?.node?.defaultBranchRef === null) break;
+      const history = historyResult.data?.node?.defaultBranchRef?.target?.history;
+      if (!Array.isArray(history?.nodes) || typeof history.pageInfo?.hasNextPage !== 'boolean' ||
+        history.nodes.some((commit) => !commit || typeof commit.committedDate !== 'string' ||
+          !/^[a-f\d]{40}$/i.test(commit.oid) ||
+          !Number.isFinite(Date.parse(commit.committedDate)) ||
+          !Number.isSafeInteger(commit.additions) || commit.additions < 0 ||
+          !Number.isSafeInteger(commit.deletions) || commit.deletions < 0)) {
+        throw new Error('GitHub GraphQL 返回了无效的提交改动量记录。');
+      }
+      changes.push(...history.nodes.map((commit) => ({ ...commit, repository })));
+      if (discoveredPrivate) {
+        commits.push(...history.nodes.map((commit) => ({ occurredAt: commit.committedDate, commitCount: 1 })));
+      }
+      if (!history.pageInfo.hasNextPage) break;
+      cursor = history.pageInfo.endCursor;
+      if (typeof cursor !== 'string' || !cursor || seenCursors.has(cursor)) {
+        throw new Error('GitHub GraphQL 返回了无效的提交历史分页游标。');
+      }
+      seenCursors.add(cursor);
+    } while (true);
+  }
+  return { calendar, commits, changes };
+}
+
+export async function fetchFileChangeSizes(changes, request, graphql) {
+  const fileLists = new Array(changes.length);
+  const treeTotals = new Array(changes.length);
+  let next = 0;
+  const identifier = (repository, oid) => repository.isPrivate ? '私有仓库' : `${repository.nameWithOwner} ${oid}`;
+  async function treeFiles(repository, tree) {
+    const result = await request(`/repos/${repository.nameWithOwner}/git/trees/${tree}?recursive=1`);
+    if (result.truncated !== false || !Array.isArray(result.tree) ||
+      result.tree.some((entry) => entry.type === 'blob' &&
+        (typeof entry.path !== 'string' || !Number.isSafeInteger(entry.size) || entry.size < 0))) {
+      throw new Error(`无法完整读取文件树：${identifier(repository, tree)}。`);
+    }
+    return new Map(result.tree.filter((entry) => entry.type === 'blob').map((entry) => [entry.path, entry.size]));
+  }
+  async function worker() {
+    while (next < changes.length) {
+      const index = next++;
+      const { repository, oid } = changes[index];
+      const files = [];
+      let firstPage;
+      for (let page = 1; page <= 30; page += 1) {
+        const result = await request(`/repos/${repository.nameWithOwner}/commits/${oid}?per_page=100&page=${page}`);
+        if (page === 1) firstPage = result;
+        if (!Array.isArray(result.files) || result.files.some((file) =>
+          typeof file.status !== 'string' ||
+          (['added', 'removed'].includes(file.status) &&
+            (!/^[a-f\d]{40}$/i.test(file.sha) || typeof file.filename !== 'string' || !file.filename)))) {
+          throw new Error(`GitHub API 返回了无效的提交文件清单：${identifier(repository, oid)} 第 ${page} 页。`);
+        }
+        files.push(...result.files.filter((file) => file.status === 'added' || file.status === 'removed')
+          .map((file) => ({ ...file, ref: file.status === 'added' ? oid : firstPage.parents?.[0]?.sha })));
+        if (result.files.length < 100) break;
+        if (page === 30) {
+          const tree = firstPage.commit?.tree?.sha;
+          const parents = firstPage.parents;
+          if (!/^[a-f\d]{40}$/i.test(tree) || !Array.isArray(parents) ||
+            parents.some((parent) => !/^[a-f\d]{40}$/i.test(parent.sha))) {
+            throw new Error(`无法读取超大提交的文件树：${identifier(repository, oid)}。`);
+          }
+          const current = await treeFiles(repository, tree);
+          let previous = new Map();
+          if (parents.length) {
+            const parent = await request(`/repos/${repository.nameWithOwner}/commits/${parents[0].sha}?per_page=1&page=1`);
+            const parentTree = parent.commit?.tree?.sha;
+            if (!/^[a-f\d]{40}$/i.test(parentTree)) {
+              throw new Error(`无法读取超大提交父版本的文件树：${identifier(repository, oid)}。`);
+            }
+            previous = await treeFiles(repository, parentTree);
+          }
+          let addedBytes = 0;
+          let removedBytes = 0;
+          for (const [path, size] of current) if (!previous.has(path)) addedBytes += size;
+          for (const [path, size] of previous) if (!current.has(path)) removedBytes += size;
+          treeTotals[index] = { addedBytes, removedBytes };
+          break;
+        }
+      }
+      fileLists[index] = treeTotals[index] ? [] : files;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, changes.length) }, () => worker()));
+  const objectsByRepository = new Map();
+  for (let index = 0; index < changes.length; index += 1) {
+    const repository = changes[index].repository;
+    if (!objectsByRepository.has(repository.id)) objectsByRepository.set(repository.id, new Map());
+    const objects = objectsByRepository.get(repository.id);
+    for (const file of fileLists[index]) objects.set(file.sha, { ...file, repository });
+  }
+  const sizesByRepository = new Map();
+  for (const [repository, objectMap] of objectsByRepository) {
+    const objects = [...objectMap.keys()];
+    const repositoryInfo = objectMap.values().next().value?.repository;
+    const sizes = new Map();
+    sizesByRepository.set(repository, sizes);
+    for (let offset = 0; offset < objects.length; offset += 100) {
+      const batch = objects.slice(offset, offset + 100);
+      const fields = batch.map((oid, index) =>
+        `file${index}: object(oid: "${oid}") { __typename ... on Blob { byteSize } }`).join(' ');
+      const result = await graphql({
+        query: `query($repository: ID!) { node(id: $repository) { ... on Repository { ${fields} } } }`,
+        variables: { repository },
+      });
+      if (result.errors?.length) {
+        const detail = repositoryInfo.isPrivate ? '私有仓库查询失败，请检查权限和 API 限额。' : result.errors.map((error) => error.message).join('; ');
+        throw new Error(`文件大小请求失败：${detail}`);
+      }
+      for (const [index, oid] of batch.entries()) {
+        const object = result.data?.node?.[`file${index}`];
+        if (object === null) {
+          const file = objectMap.get(oid);
+          if (!/^[a-f\d]{40}$/i.test(file.ref)) {
+            throw new Error(`无法验证缺失的文件对象：${identifier(file.repository, oid)}。`);
+          }
+          const path = file.filename.split('/').map(encodeURIComponent).join('/');
+          const contents = await request(`/repos/${file.repository.nameWithOwner}/contents/${path}?ref=${file.ref}`);
+          if (contents?.type === 'submodule' && contents.sha === oid) {
+            sizes.set(oid, 0);
+            continue;
+          }
+        }
+        if (object?.__typename !== 'Blob' || !Number.isSafeInteger(object.byteSize) || object.byteSize < 0) {
+          throw new Error(`GitHub GraphQL 未返回有效的文件大小：${identifier(objectMap.get(oid).repository, oid)} (${object?.__typename ?? 'null'})；子模块等非文件对象不受支持。`);
+        }
+        sizes.set(oid, object.byteSize);
+      }
+    }
+  }
+  return changes.map((commit, index) => {
+    if (treeTotals[index]) return { ...commit, ...treeTotals[index] };
+    const sizes = sizesByRepository.get(commit.repository.id);
+    let addedBytes = 0;
+    let removedBytes = 0;
+    for (const file of fileLists[index]) {
+      if (file.status === 'added') addedBytes += sizes.get(file.sha);
+      else removedBytes += sizes.get(file.sha);
+    }
+    return { ...commit, addedBytes, removedBytes };
+  });
 }
 
 export async function fetchCalendar(username, token, graphql) {
@@ -250,8 +451,9 @@ export async function updateReadme({
   username = process.env.PROFILE_USERNAME || process.env.GITHUB_REPOSITORY_OWNER || 'luskyle',
   token = process.env.GITHUB_TOKEN,
   readmePath = defaultReadme,
-  contributionsToken = process.env.CONTRIBUTIONS_TOKEN || token,
+  contributionsToken = process.env.CONTRIBUTIONS_TOKEN,
   request = (path) => githubRequest(path, token),
+  contributionRequest,
   configPath = defaultConfig,
   config,
   graphql,
@@ -262,6 +464,11 @@ export async function updateReadme({
     throw new Error('PROFILE_USERNAME 不是有效的 GitHub 用户名。');
   }
   config = validateConfig(config ?? JSON.parse(await readFile(configPath, 'utf8')));
+  if (config.includePrivateContributions && !contributionsToken) {
+    throw new Error('统计私有仓库需要单独配置 CONTRIBUTIONS_TOKEN。');
+  }
+  const effectiveContributionsToken = contributionsToken || token;
+  contributionRequest ??= (path) => githubRequest(path, effectiveContributionsToken, fetch, undefined, true);
   const readme = await readFile(readmePath, 'utf8');
   // Validate markers before making API requests or changing the file.
   for (const name of sectionNames) {
@@ -279,8 +486,12 @@ export async function updateReadme({
     const batch = await request(`/repos/${username}/${encodeURIComponent(repo.name)}/releases?per_page=5`);
     releases.push(...batch.map((release) => ({ ...release, repository: repo.name })));
   }
-  const contributionData = await fetchContributionData(username, contributionsToken, graphql);
+  const contributionData = await fetchContributionData(username, effectiveContributionsToken, graphql, config.includePrivateContributions);
   const calendar = contributionData?.calendar ?? null;
+  const changes = calendar
+    ? await fetchFileChangeSizes(contributionData.changes, contributionRequest,
+      graphql ?? ((body) => githubRequest('/graphql', effectiveContributionsToken, fetch, body)))
+    : [];
   const pinned = config.featuredSource === 'pinned'
     ? await fetchPinnedRepositories(username, token, pinnedGraphql)
     : null;
@@ -296,8 +507,8 @@ export async function updateReadme({
       ? '![过去一年贡献蛇动画](./assets/snake.svg)'
       : '未配置 `GITHUB_TOKEN` 或 `CONTRIBUTIONS_TOKEN`，无法生成贡献蛇动画。工作流会使用自带 Token 自动生成；本地请通过环境变量提供 Token。',
     COMMITS: calendar
-      ? '![过去一年每周提交频率折线图](./assets/commits.svg)'
-      : '未配置 `GITHUB_TOKEN` 或 `CONTRIBUTIONS_TOKEN`，无法生成每周提交频率图。',
+      ? '![周 T 图](./assets/commits.svg)\n\n![周 Q 图](./assets/ratios.svg)\n\n![近两周日 Q 图](./assets/daily-ratios.svg)'
+      : '未配置 `GITHUB_TOKEN` 或 `CONTRIBUTIONS_TOKEN`，无法生成每周提交统计图。',
     CONTACT: `[GitHub · ${escapeMarkdown(user.login)}](https://github.com/${user.login})` +
       (user.email ? ` · [公开邮箱](mailto:${encodeURIComponent(user.email)})` : '') +
       (user.blog && /^https?:\/\//i.test(user.blog) ? ` · [个人网站](<${new URL(user.blog).href}>)` : ''),
@@ -305,7 +516,7 @@ export async function updateReadme({
   };
   let updated = readme;
   for (const [name, content] of Object.entries(sections)) updated = replaceSection(updated, name, content);
-  const assets = renderAssets(user, repositories, calendar, contributionData?.commits ?? []);
+  const assets = renderAssets(user, repositories, calendar, contributionData?.commits ?? [], changes, config.includePrivateContributions);
   const assetsPath = join(dirname(readmePath), 'assets');
   await mkdir(assetsPath, { recursive: true });
   let changed = false;
