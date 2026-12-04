@@ -17,22 +17,22 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[damn-clock-in](https://github.com/luskyle/damn-clock-in)** · 最近推送 2026-12-04
-  暂未填写仓库简介。
-- **[pupu](https://github.com/luskyle/pupu)** · 最近推送 2026-12-03
+- **[pupu](https://github.com/luskyle/pupu)** · 最近推送 2026-12-04
   一款多平台内容发布浏览器扩展，一次编辑，轻松将内容同步发布到多个社交平台。
-- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-03
+- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-04
+  暂未填写仓库简介。
+- **[damn-clock-in](https://github.com/luskyle/damn-clock-in)** · 最近推送 2026-12-04
   暂未填写仓库简介。
 <!-- RECENT:END -->
 
 ## 📦 最新发布
 
 <!-- RELEASES:START -->
+- 2026-12-04 · **pupu** · [v0.3.5](https://github.com/luskyle/pupu/releases/tag/v0.3.5)
 - 2026-12-03 · **pupu** · [v0.3.4](https://github.com/luskyle/pupu/releases/tag/v0.3.4)
 - 2026-12-03 · **pupu** · [v0.3.3](https://github.com/luskyle/pupu/releases/tag/v0.3.3)
 - 2026-12-02 · **pupu** · [v0.3.2](https://github.com/luskyle/pupu/releases/tag/v0.3.2)
 - 2026-11-30 · **antelope** · [v1.5](https://github.com/luskyle/antelope/releases/tag/v1.5)
-- 2026-11-21 · **mmax-video-studio** · [v1.0.1](https://github.com/luskyle/mmax-video-studio/releases/tag/v1.0.1)
 <!-- RELEASES:END -->
 
 <!-- COMMITS:START -->
