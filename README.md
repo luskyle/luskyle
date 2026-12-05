@@ -17,10 +17,10 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[Solutions](https://github.com/luskyle/Solutions)** · 最近推送 2026-12-04
-  面向工控 / 上位机桌面软件开发的专题集与素材库（2017 年起积累）。
 - **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-04
   暂未填写仓库简介。
+- **[Solutions](https://github.com/luskyle/Solutions)** · 最近推送 2026-12-04
+  面向工控 / 上位机桌面软件开发的专题集与素材库（2017 年起积累）。
 - **[pupu](https://github.com/luskyle/pupu)** · 最近推送 2026-12-04
   一款多平台内容发布浏览器扩展，一次编辑，轻松将内容同步发布到多个社交平台。
 <!-- RECENT:END -->
@@ -82,5 +82,5 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 <!-- CONTACT:END -->
 
 <!-- DOCUMENT_UPDATED:START -->
-文档更新时间：2026-12-04（UTC）
+文档更新时间：2026-12-05（UTC）
 <!-- DOCUMENT_UPDATED:END -->
