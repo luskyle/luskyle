@@ -17,11 +17,11 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-07
-  暂未填写仓库简介。
-- **[waya](https://github.com/luskyle/waya)** · 最近推送 2026-12-07
+- **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-08
   暂未填写仓库简介。
 - **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-07
+  暂未填写仓库简介。
+- **[waya](https://github.com/luskyle/waya)** · 最近推送 2026-12-07
   暂未填写仓库简介。
 <!-- RECENT:END -->
 
@@ -69,7 +69,7 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 | --- | --- | --- | ---: |
 | [Solutions](https://github.com/luskyle/Solutions) | 面向工控 / 上位机桌面软件开发的专题集与素材库（2017 年起积累）。 | JavaScript | 13 |
 | [kicad-mcp](https://github.com/luskyle/kicad-mcp) | 这是一个带 kicad-mcp 的 KiCad 源码仓库：在标准 KiCad 之上，增加了 MCP（Model Context Protocol）能力 —— 让 AI 助手通过自然语言直接控制 KiCad 绘制/检查/仿真原理图与 PCB，实现"你说电路，AI 画图"。 | C++ | 2 |
-| [sinxos](https://github.com/luskyle/sinxos) | — | — | 0 |
+| [sinxos](https://github.com/luskyle/sinxos) | — | C | 0 |
 | [waya](https://github.com/luskyle/waya) | — | Python | 0 |
 | [sing-japanese](https://github.com/luskyle/sing-japanese) | 轻量离线日语桌面工具：一屏学习假名，为歌词和日语文本添加假名、罗马音，并导出排版一致的 DOCX / A4 PDF。 | C++ | 0 |
 | [mmax-video-studio](https://github.com/luskyle/mmax-video-studio) | 调用本地 MiniMax H3 的 Electron 桌面工作台：用本地聊天助手把简短想法整理成提示词与分镜，再生成视频或图片，在二维可缩放画布中组织作品。提示词、参数和成片按工作区保存，生成结果不写入模型安装目录。 | JavaScript | 0 |
@@ -82,5 +82,5 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 <!-- CONTACT:END -->
 
 <!-- DOCUMENT_UPDATED:START -->
-文档更新时间：2026-12-07（UTC）
+文档更新时间：2026-12-08（UTC）
 <!-- DOCUMENT_UPDATED:END -->
