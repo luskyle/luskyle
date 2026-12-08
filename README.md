@@ -17,9 +17,9 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-08
+- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-08
   暂未填写仓库简介。
-- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-07
+- **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-08
   暂未填写仓库简介。
 - **[waya](https://github.com/luskyle/waya)** · 最近推送 2026-12-07
   暂未填写仓库简介。
