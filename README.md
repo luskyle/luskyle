@@ -17,11 +17,11 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-08
+- **[mmax-video-studio](https://github.com/luskyle/mmax-video-studio)** · 最近推送 2026-12-09
+  调用本地 MiniMax H3 的 Electron 桌面工作台：用本地聊天助手把简短想法整理成提示词与分镜，再生成视频或图片，在二维可缩放画布中组织作品。提示词、参数和成片按工作区保存，生成结果不写入模型安装目录。
+- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-09
   暂未填写仓库简介。
 - **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-08
-  暂未填写仓库简介。
-- **[waya](https://github.com/luskyle/waya)** · 最近推送 2026-12-07
   暂未填写仓库简介。
 <!-- RECENT:END -->
 
