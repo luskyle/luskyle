@@ -82,5 +82,5 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 <!-- CONTACT:END -->
 
 <!-- DOCUMENT_UPDATED:START -->
-文档更新时间：2026-12-09（UTC）
+文档更新时间：2026-12-10（UTC）
 <!-- DOCUMENT_UPDATED:END -->
