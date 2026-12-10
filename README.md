@@ -19,9 +19,9 @@
 <!-- RECENT:START -->
 - **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-10
   暂未填写仓库简介。
-- **[sinxos-gui](https://github.com/luskyle/sinxos-gui)** · 最近推送 2026-12-10
-  暂未填写仓库简介。
 - **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-10
+  暂未填写仓库简介。
+- **[sinxos-gui](https://github.com/luskyle/sinxos-gui)** · 最近推送 2026-12-10
   暂未填写仓库简介。
 <!-- RECENT:END -->
 
