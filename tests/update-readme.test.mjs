@@ -64,6 +64,40 @@ test('API errors are explicit and tokens are optional', async () => {
   (error) => /HTTP 403/.test(error.message) && !error.message.includes('example/private'));
 });
 
+test('transient GitHub failures are retried with backoff, permanent errors are not', async () => {
+  const responses = [
+    async () => ({ ok: false, status: 502 }),
+    async () => ({ ok: false, status: 503 }),
+    async () => ({ ok: true, json: async () => ({ login: 'example' }) }),
+  ];
+  const delays = [];
+  let calls = 0;
+  const result = await githubRequest('/users/example', 'test-token',
+    async () => responses[calls++](), undefined, false,
+    { attempts: 3, baseDelayMs: 10, sleep: async (ms) => { delays.push(ms); } });
+  assert.deepEqual(result, { login: 'example' });
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [10, 20]);
+
+  let forbiddenCalls = 0;
+  await assert.rejects(githubRequest('/users/example', 'test-token',
+    async () => { forbiddenCalls += 1; return { ok: false, status: 403 }; }, undefined, false,
+    { attempts: 3, baseDelayMs: 0, sleep: async () => {} }), /HTTP 403/);
+  assert.equal(forbiddenCalls, 1);
+
+  let exhaustedCalls = 0;
+  await assert.rejects(githubRequest('/users/example', 'test-token',
+    async () => { exhaustedCalls += 1; return { ok: false, status: 502 }; }, undefined, false,
+    { attempts: 3, baseDelayMs: 0, sleep: async () => {} }), /HTTP 502/);
+  assert.equal(exhaustedCalls, 3);
+
+  let networkCalls = 0;
+  await assert.rejects(githubRequest('/users/example', 'test-token',
+    async () => { networkCalls += 1; throw new TypeError('fetch failed'); }, undefined, false,
+    { attempts: 2, baseDelayMs: 0, sleep: async () => {} }), /fetch failed/);
+  assert.equal(networkCalls, 2);
+});
+
 test('end-to-end update paginates, preserves static text and is idempotent', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'profile-readme-test-'));
   const readmePath = join(directory, 'README.md');

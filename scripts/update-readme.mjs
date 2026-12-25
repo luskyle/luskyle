@@ -51,22 +51,41 @@ export function renderRepositories(repositories, limit = 6) {
   ].join('\n');
 }
 
-export async function githubRequest(path, token, fetchImpl = fetch, body, redactPath = false) {
+const retryableStatuses = new Set([500, 502, 503, 504]);
+const maxRequestAttempts = 3;
+const retryBaseDelayMs = 1000;
+
+export async function githubRequest(path, token, fetchImpl = fetch, body, redactPath = false,
+  { attempts = maxRequestAttempts, baseDelayMs = retryBaseDelayMs, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const headers = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'profile-readme-updater',
   };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetchImpl(`https://api.github.com${path}`, {
-    headers,
-    signal: AbortSignal.timeout(30_000),
-    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-  });
-  if (!response.ok) {
-    throw new Error(`GitHub API ${redactPath ? '贡献数据请求' : path} 返回 HTTP ${response.status}；请检查用户名、Token 和 API 限额。`);
+  for (let attempt = 1; ; attempt += 1) {
+    const retry = async () => {
+      if (attempt >= attempts) return false;
+      await sleep(baseDelayMs * 2 ** (attempt - 1));
+      return true;
+    };
+    let response;
+    try {
+      response = await fetchImpl(`https://api.github.com${path}`, {
+        headers,
+        signal: AbortSignal.timeout(30_000),
+        ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      });
+    } catch (error) {
+      if (await retry()) continue;
+      throw error;
+    }
+    if (!response.ok) {
+      if (retryableStatuses.has(response.status) && await retry()) continue;
+      throw new Error(`GitHub API ${redactPath ? '贡献数据请求' : path} 返回 HTTP ${response.status}；请检查用户名、Token 和 API 限额。`);
+    }
+    return response.json();
   }
-  return response.json();
 }
 
 export function validateConfig(config) {
@@ -234,7 +253,7 @@ export async function fetchContributionData(username, token, graphql = (body) =>
     const seenCursors = new Set();
     do {
       const historyResult = await graphql({
-        query: 'query($repository: ID!, $author: ID!, $since: GitTimestamp!, $until: GitTimestamp!, $cursor: String) { node(id: $repository) { ... on Repository { defaultBranchRef { target { ... on Commit { history(first: 100, after: $cursor, author: { id: $author }, since: $since, until: $until) { nodes { oid committedDate additions deletions } pageInfo { hasNextPage endCursor } } } } } } } }',
+        query: 'query($repository: ID!, $author: ID!, $since: GitTimestamp!, $until: GitTimestamp!, $cursor: String) { node(id: $repository) { ... on Repository { defaultBranchRef { target { ... on Commit { history(first: 25, after: $cursor, author: { id: $author }, since: $since, until: $until) { nodes { oid committedDate additions deletions } pageInfo { hasNextPage endCursor } } } } } } } }',
         variables: { repository: repository.id, author: authorId, since, until, cursor },
       });
       if (historyResult.errors?.length) {
