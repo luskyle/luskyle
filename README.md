@@ -9,21 +9,19 @@
 <!-- FEATURED:START -->
 | 精选项目 | 简介 | 语言 | Stars | Forks |
 | --- | --- | --- | ---: | ---: |
-| [luskyle/pupu](https://github.com/luskyle/pupu) | 一款多平台内容发布浏览器扩展，一次编辑，轻松将内容同步发布到多个社交平台。 | TypeScript | 0 | 1 |
-| [luskyle/mmax-video-studio](https://github.com/luskyle/mmax-video-studio) | 调用本地 MiniMax H3 的 Electron 桌面工作台：用本地聊天助手把简短想法整理成提示词与分镜，再生成视频或图片，在二维可缩放画布中组织作品。提示词、参数和成片按工作区保存，生成结果不写入模型安装目录。 | JavaScript | 0 | 0 |
-| [luskyle/minimax-deploy](https://github.com/luskyle/minimax-deploy) | MiniMax H3 本地部署（CUDA-only） | Python | 0 | 0 |
 | [luskyle/sinxos](https://github.com/luskyle/sinxos) | 暂未填写仓库简介。 | C | 0 | 0 |
+| [luskyle/codex-bridge](https://github.com/luskyle/codex-bridge) | Use DeepSeek and GitHub Copilot models with the Codex desktop app through a local gateway | Python | 0 | 0 |
 <!-- FEATURED:END -->
 
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-25
-  暂未填写仓库简介。
+- **[nanopi-neo3-plus-openclash-bypass](https://github.com/luskyle/nanopi-neo3-plus-openclash-bypass)** · 最近推送 2026-12-25
+  NanoPi NEO3 Plus (RK3528A) FriendlyWrt + OpenClash single-arm bypass router notes, troubleshooting, and emergency recovery scripts
 - **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-25
   暂未填写仓库简介。
-- **[nanopi-neo3-plus-openclash-bypass](https://github.com/luskyle/nanopi-neo3-plus-openclash-bypass)** · 最近推送 2026-12-24
-  NanoPi NEO3 Plus (RK3528A) FriendlyWrt + OpenClash single-arm bypass router notes, troubleshooting, and emergency recovery scripts
+- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-25
+  暂未填写仓库简介。
 <!-- RECENT:END -->
 
 ## 📦 最新发布
@@ -83,5 +81,5 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 <!-- CONTACT:END -->
 
 <!-- DOCUMENT_UPDATED:START -->
-文档更新时间：2026-12-25（UTC）
+文档更新时间：2026-12-26（UTC）
 <!-- DOCUMENT_UPDATED:END -->
