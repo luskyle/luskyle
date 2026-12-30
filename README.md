@@ -16,11 +16,11 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
-- **[sinxos](https://github.com/luskyle/sinxos)** · 最近推送 2026-12-28
+- **[codex-bridge](https://github.com/luskyle/codex-bridge)** · 最近推送 2026-12-29
+  Use DeepSeek and GitHub Copilot models with the Codex desktop app through a local gateway
+- **[damn-clock-in](https://github.com/luskyle/damn-clock-in)** · 最近推送 2026-12-29
   暂未填写仓库简介。
-- **[nfc-card](https://github.com/luskyle/nfc-card)** · 最近推送 2026-12-28
-  暂未填写仓库简介。
-- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-28
+- **[aic8800-driver](https://github.com/luskyle/aic8800-driver)** · 最近推送 2026-12-29
   暂未填写仓库简介。
 <!-- RECENT:END -->
 
@@ -68,10 +68,10 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 | --- | --- | --- | ---: |
 | [Solutions](https://github.com/luskyle/Solutions) | 面向工控 / 上位机桌面软件开发的专题集与素材库（2017 年起积累）。 | JavaScript | 13 |
 | [kicad-mcp](https://github.com/luskyle/kicad-mcp) | 这是一个带 kicad-mcp 的 KiCad 源码仓库：在标准 KiCad 之上，增加了 MCP（Model Context Protocol）能力 —— 让 AI 助手通过自然语言直接控制 KiCad 绘制/检查/仿真原理图与 PCB，实现"你说电路，AI 画图"。 | C++ | 2 |
+| [rd03v2-radar-monitor](https://github.com/luskyle/rd03v2-radar-monitor) | 安信可 Rd-03\_V2 24GHz 毫米波雷达上位机（PySide6）：实时距离曲线、32 门能量、参数读写、场景分析；含 DEVBOX CP\_USB-TTL 5-pin 接线图。MITNC-1.0 (MIT + No Claude) License | Python | 0 |
+| [esp32-emotion-eyes](https://github.com/luskyle/esp32-emotion-eyes) | ESP32-S3 dual round-LCD emotion eyes: single blue iris orb, 10 whole-eye mood designs, shaped pupils, brightness fade blinking, USB serial control | C | 0 |
 | [nanopi-neo3-plus-openclash-bypass](https://github.com/luskyle/nanopi-neo3-plus-openclash-bypass) | NanoPi NEO3 Plus (RK3528A) FriendlyWrt + OpenClash single-arm bypass router notes, troubleshooting, and emergency recovery scripts | Shell | 0 |
 | [win11-usb-from-linux](https://github.com/luskyle/win11-usb-from-linux) | 在 Linux 上无 root 制作 GPT + FAT32 UEFI Windows 11 启动 U 盘：UDisks2 建分区、拆分 install.wim、启动排障经验 | Python | 0 |
-| [nfc-card](https://github.com/luskyle/nfc-card) | — | Python | 0 |
-| [codex-bridge](https://github.com/luskyle/codex-bridge) | Use DeepSeek and GitHub Copilot models with the Codex desktop app through a local gateway | Python | 0 |
 <!-- REPOSITORIES:END -->
 
 ## 📬 联系我
@@ -81,5 +81,5 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 <!-- CONTACT:END -->
 
 <!-- DOCUMENT_UPDATED:START -->
-文档更新时间：2026-12-29（UTC）
+文档更新时间：2026-12-30（UTC）
 <!-- DOCUMENT_UPDATED:END -->
