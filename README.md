@@ -16,11 +16,11 @@
 ## 🔨 最近维护
 
 <!-- RECENT:START -->
+- **[luskyle](https://github.com/luskyle/luskyle)** · 最近推送 2026-12-30
+  暂未填写仓库简介。
 - **[codex-bridge](https://github.com/luskyle/codex-bridge)** · 最近推送 2026-12-29
   Use DeepSeek and GitHub Copilot models with the Codex desktop app through a local gateway
 - **[damn-clock-in](https://github.com/luskyle/damn-clock-in)** · 最近推送 2026-12-29
-  暂未填写仓库简介。
-- **[aic8800-driver](https://github.com/luskyle/aic8800-driver)** · 最近推送 2026-12-29
   暂未填写仓库简介。
 <!-- RECENT:END -->
 
@@ -81,5 +81,5 @@ T 和 Q 的统计范围、日期口径可能不同；提交次数、行数及对
 <!-- CONTACT:END -->
 
 <!-- DOCUMENT_UPDATED:START -->
-文档更新时间：2026-12-30（UTC）
+文档更新时间：2026-12-31（UTC）
 <!-- DOCUMENT_UPDATED:END -->
